@@ -9,6 +9,11 @@ vite.generated.ts
 # 註：tsconfig.json 雖由 vaadin-maven-plugin 產生，但官方建議提交以提供 IDE 型別解析，故不忽略
 src/main/bundles/
 
+# npm 依賴清單由 vaadin-maven-plugin 依 vaadin-bom 自動產生與更新，
+# 版本一律以 pom.xml 的 <vaadin.version> 為準，故不進版控避免版本漂移
+package.json
+package-lock.json
+
 HELP.md
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
