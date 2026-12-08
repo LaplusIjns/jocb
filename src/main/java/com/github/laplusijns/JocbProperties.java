@@ -10,6 +10,7 @@ public class JocbProperties {
 
     private TextTimeout textTimeout = new TextTimeout();
     private ImageTimeout imageTimeout = new ImageTimeout();
+    private TempFileTimeout tempFileTimeout = new TempFileTimeout();
     private Boolean enableThumbnail = Boolean.FALSE;
     private Integer sizeThumbnail = 300;
 
@@ -27,6 +28,14 @@ public class JocbProperties {
 
     public void setImageTimeout(final ImageTimeout imageTimeout) {
         this.imageTimeout = imageTimeout;
+    }
+
+    public TempFileTimeout getTempFileTimeout() {
+        return tempFileTimeout;
+    }
+
+    public void setTempFileTimeout(final TempFileTimeout tempFileTimeout) {
+        this.tempFileTimeout = tempFileTimeout;
     }
 
     public Boolean getEnableThumbnail() {
@@ -78,4 +87,7 @@ public class JocbProperties {
     public static class TextTimeout extends TimeoutBase {}
 
     public static class ImageTimeout extends TimeoutBase {}
+
+    /** 暫存檔案存活時間，預設 20 分鐘、最多 128 個檔案，可透過環境變數覆寫。 */
+    public static class TempFileTimeout extends TimeoutBase {}
 }
