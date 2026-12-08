@@ -1,7 +1,6 @@
 package com.github.laplusijns;
 
-import com.github.laplusijns.JocbProperties.ImageTimeout;
-import com.github.laplusijns.JocbProperties.TextTimeout;
+import com.github.laplusijns.config.RuntimeConfigService;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
@@ -28,17 +27,14 @@ public class EndpointService {
     ImageCache imageCache;
     TextCache textCache;
     I18NProvider i18nProvider;
+    RuntimeConfigService config;
     private List<LocaleInfo> localeInfos;
-    Boolean enableThumbnail;
-    Integer sizeThumbnail;
-    TextTimeout textTimeout;
-    ImageTimeout imageTimeout;
 
     public EndpointService(
             final ImageCache imageCache,
             final TextCache textCache,
             final I18NProvider i18nProvider,
-            final JocbProperties jocbProperties) {
+            final RuntimeConfigService config) {
         super();
         this.imageCache = imageCache;
         this.textCache = textCache;
@@ -46,10 +42,9 @@ public class EndpointService {
         this.localeInfos = i18nProvider.getProvidedLocales().stream()
                 .map(t -> new LocaleInfo(t.getDisplayLanguage(t), t.toString()))
                 .toList();
-        this.enableThumbnail = jocbProperties.getEnableThumbnail();
-        this.sizeThumbnail = jocbProperties.getSizeThumbnail();
-        this.textTimeout = jocbProperties.getTextTimeout();
-        this.imageTimeout = jocbProperties.getImageTimeout();
+        // 設定值不再於建構時快取：縮圖開關、尺寸與各 TTL 都改為「每次使用時」向 RuntimeConfigService 取當下生效值，
+        // 這樣設定頁面調整後立即生效，不需要重啟。
+        this.config = config;
     }
 
     @NonNull
@@ -68,12 +63,12 @@ public class EndpointService {
         if (image != null) {
             width = image.getWidth();
             height = image.getHeight();
-            if (Boolean.TRUE.equals(enableThumbnail)) {
+            if (config.enableThumbnail()) {
                 thumbnail = createThumbnail(image);
             }
         }
 
-        final long expired = System.currentTimeMillis() + imageTimeout.getUnit().toMillis(imageTimeout.getValue());
+        final long expired = System.currentTimeMillis() + config.imageTtlMillis();
 
         final FileObject fileObject = new FileObject(
                 expired, file.getOriginalFilename(), fileBytes, uuid, width, height, contentType, thumbnail);
@@ -108,7 +103,7 @@ public class EndpointService {
 
     @NonNull
     public TextObject uploadText(@NonNull final String text) {
-        final long expired = System.currentTimeMillis() + textTimeout.getUnit().toMillis(textTimeout.getValue());
+        final long expired = System.currentTimeMillis() + config.textTtlMillis();
         final TextObject textObject = new TextObject(expired, text);
         textCache.put(textObject);
         return textObject;
@@ -143,12 +138,13 @@ public class EndpointService {
     }
 
     private FileObject.Thumbnail createThumbnail(final BufferedImage original) throws IOException {
-        final int MAX_SIZE = this.sizeThumbnail;
+        // 尺寸每次重新讀取，設定頁面調整後下一張上傳的圖片立即套用新尺寸
+        final int maxSize = config.sizeThumbnail();
 
         final int originalWidth = original.getWidth();
         final int originalHeight = original.getHeight();
 
-        final float scale = Math.min((float) MAX_SIZE / originalWidth, (float) MAX_SIZE / originalHeight);
+        final float scale = Math.min((float) maxSize / originalWidth, (float) maxSize / originalHeight);
 
         final int thumbWidth = Math.round(originalWidth * scale);
         final int thumbHeight = Math.round(originalHeight * scale);

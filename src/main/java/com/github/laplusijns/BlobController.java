@@ -1,5 +1,6 @@
 package com.github.laplusijns;
 
+import com.github.laplusijns.config.RuntimeConfigService;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -18,19 +19,26 @@ public class BlobController {
 
     ImageCache imageCache;
     TempFileCache tempFileCache;
-    long imageMaxAge;
+    RuntimeConfigService config;
 
     public BlobController(
             final ImageCache imageCache,
             final TempFileCache tempFileCache,
-            final JocbProperties jocbProperties) {
+            final RuntimeConfigService config) {
         super();
         this.imageCache = imageCache;
         this.tempFileCache = tempFileCache;
-        this.imageMaxAge = jocbProperties
-                .getImageTimeout()
-                .getUnit()
-                .toSeconds(jocbProperties.getImageTimeout().getValue());
+        this.config = config;
+    }
+
+    /**
+     * 圖片的 Cache-Control max-age（秒）。
+     *
+     * <p>每次請求都重新計算，讓設定頁面調整「圖片」策略後，回應標頭立即跟著改變。 存活時間短於 1 秒時視為不快取。
+     */
+    private String imageCacheControl() {
+        final long seconds = config.imageTtlMillis() / 1000L;
+        return seconds <= 0 ? "no-store" : "max-age=" + seconds + ", immutable";
     }
 
     @GetMapping("/{uuid}")
@@ -46,7 +54,7 @@ public class BlobController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CACHE_CONTROL, "max-age=" + imageMaxAge + ", immutable")
+                .header(HttpHeaders.CACHE_CONTROL, imageCacheControl())
                 .body(file.bytes());
     }
 
@@ -55,7 +63,7 @@ public class BlobController {
         final byte[] bs = imageCache.thumbnail(uuid);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CACHE_CONTROL, "max-age=" + imageMaxAge + ", immutable")
+                .header(HttpHeaders.CACHE_CONTROL, imageCacheControl())
                 .body(bs);
     }
 

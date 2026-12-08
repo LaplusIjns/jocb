@@ -30,12 +30,10 @@ public class TempFileEndpoint {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
 
     private final TempFileCache tempFileCache;
-    private final long ttlMillis;
 
     public TempFileEndpoint(final TempFileCache tempFileCache) {
         super();
         this.tempFileCache = tempFileCache;
-        this.ttlMillis = tempFileCache.ttlMillis();
     }
 
     /**
@@ -59,6 +57,8 @@ public class TempFileEndpoint {
         final long now = System.currentTimeMillis();
         final String id = UUID.randomUUID().toString();
         final String filename = sanitizeFilename(file.getOriginalFilename());
+        // 每次上傳都取「當下生效」的 TTL，設定頁面調整後立即套用（不需重啟）
+        final long ttlMillis = tempFileCache.ttlMillis();
 
         final TempFileObject fileObject = new TempFileObject(
                 id, filename, bytes, bytes.length, file.getContentType(), now, now + ttlMillis);
@@ -86,7 +86,7 @@ public class TempFileEndpoint {
     /** 暫存檔案的存活時間（秒），前端用來顯示「上傳後可保留多久」的說明。 */
     @NonNull
     public Long tempFileTtlSeconds() {
-        return ttlMillis / 1000L;
+        return tempFileCache.ttlMillis() / 1000L;
     }
 
     @NonNull

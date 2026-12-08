@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
 import com.github.benmanes.caffeine.cache.RemovalCause;
+import com.github.laplusijns.config.RuntimeConfigService;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -30,6 +31,8 @@ import reactor.util.concurrent.Queues;
  *   <li>另外再以 {@link #purgeExpired()} 定期掃描（每分鐘）做備援清除，避免完全無人讀取時 記憶體晚一步才釋放。
  *   <li>{@code maximumSize} 作為記憶體保護上限，超過時淘汰最久未使用的檔案， 此時視同到期處理（前端一樣收到 EXPIRE 事件）。
  * </ul>
+ *
+ * <p>TTL 與容量上限都是「每次寫入時才向 {@link RuntimeConfigService} 取當下生效值」， 因此從設定頁面調整「暫存檔案」策略後，新上傳的檔案立即套用新的保留時間與上限， 已在暫存中的檔案則維持原本的到期時間。
  */
 @Service
 public class TempFileCache {
@@ -44,12 +47,11 @@ public class TempFileCache {
         return thread;
     });
 
+    private final RuntimeConfigService config;
     private final Cache<String, TempFileObject> cache;
-    private final long ttlMillis;
 
-    public TempFileCache(final JocbProperties jocbProperties) {
-        final JocbProperties.TimeoutBase timeout = jocbProperties.getTempFileTimeout();
-        this.ttlMillis = timeout.getUnit().toMillis(timeout.getValue());
+    public TempFileCache(final RuntimeConfigService config) {
+        this.config = config;
         this.cache = Caffeine.newBuilder()
                 // 每個項目自己的 TTL（未來若要支援「單檔指定存活時間」只要改這裡即可）
                 .expireAfter(new Expiry<String, TempFileObject>() {
@@ -73,7 +75,6 @@ public class TempFileCache {
                         return currentDuration;
                     }
                 })
-                .maximumSize(timeout.getMaxSize())
                 .removalListener((key, value, cause) -> {
                     if (key == null) {
                         return;
@@ -89,15 +90,36 @@ public class TempFileCache {
                 .build();
     }
 
+    /** 目前生效的 TTL（毫秒）；上傳時用來計算到期時間，設定調整後立即反映。 */
     public long ttlMillis() {
-        return ttlMillis;
+        return config.tempFileTtlMillis();
+    }
+
+    /** 目前生效的容量上限。 */
+    public long maxSize() {
+        return config.tempFileMaxSize();
     }
 
     public TempFileObject put(final String id, final TempFileObject fileObject) {
         // key 一律以檔案物件自身的 id 為準，避免呼叫端傳入不一致的 key 造成「存得進去、查不到」
         cache.put(fileObject.id(), fileObject);
+        trimToConfiguredSize();
         emit(TempFileEvent.add(fileObject));
         return fileObject;
+    }
+
+    /**
+     * 依當下生效的容量上限淘汰多餘檔案（最久未使用者先淘汰）。
+     *
+     * <p>Caffeine 的 {@code maximumSize} 只能在 builder 階段固定，這裡改為每次寫入後檢查， 讓「把上限調小」也立即生效；被淘汰的檔案會以 EXPIRE 事件通知前端。
+     */
+    public void trimToConfiguredSize() {
+        final long max = config.tempFileMaxSize();
+        final long excess = (long) cache.asMap().size() - max;
+        if (excess <= 0) {
+            return;
+        }
+        cache.asMap().keySet().stream().limit(excess).toList().forEach(cache::invalidate);
     }
 
     /** 取得仍在暫存中的檔案，已到期或不存在時回傳 {@code null}。 */

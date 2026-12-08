@@ -47,3 +47,6 @@ build/
 ### VS Code ###
 .vscode/
 
+
+# 熱配置的執行期覆寫檔（由設定頁面寫入，內含部署環境的實際設定值，不進版控）
+config/runtime-config.properties

@@ -2,22 +2,41 @@ package com.github.laplusijns;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.laplusijns.config.ConfigKey;
+import com.github.laplusijns.config.RuntimeConfigService;
+import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@link TempFileCache} 的到期與刪除語意測試。
  *
  * <p>這裡刻意用很短的 TTL（300ms）驗證「到期後 get 會回 null」、「清單不再包含」， 避免依賴 Caffeine 內部的清除時機（測試中一律以實際時間判定）。
+ *
+ * <p>另外也驗證「設定調整後不需重建 Cache 即生效」，也就是熱配置的核心行為。
  */
 class TempFileCacheTest {
 
-    private static TempFileCache cache(final long value, final TimeUnit unit) {
+    @TempDir
+    Path tempDir;
+
+    private static JocbProperties properties(final long value, final TimeUnit unit, final long maxSize) {
         final JocbProperties properties = new JocbProperties();
         properties.getTempFileTimeout().setValue(value);
         properties.getTempFileTimeout().setUnit(unit);
-        properties.getTempFileTimeout().setMaxSize(8);
-        return new TempFileCache(properties);
+        properties.getTempFileTimeout().setMaxSize(maxSize);
+        return properties;
+    }
+
+    private RuntimeConfigService config(final long value, final TimeUnit unit, final long maxSize) {
+        return new RuntimeConfigService(
+                properties(value, unit, maxSize), tempDir.resolve("runtime-config.properties").toString());
+    }
+
+    private TempFileCache cache(final long value, final TimeUnit unit) {
+        return new TempFileCache(config(value, unit, 8));
     }
 
     private static TempFileObject file(final String id, final long ttlMillis) {
@@ -67,5 +86,35 @@ class TempFileCacheTest {
 
         assertThat(cache.get("id-4")).isNull();
         assertThat(cache.get("id-5")).isNotNull();
+    }
+
+    @Test
+    void ttlFollowsRuntimeConfigWithoutRestart() {
+        final RuntimeConfigService config = config(10, TimeUnit.MINUTES, 8);
+        final TempFileCache cache = new TempFileCache(config);
+        assertThat(cache.ttlMillis()).isEqualTo(TimeUnit.MINUTES.toMillis(10));
+
+        // 模擬設定頁面把「暫存檔案」策略改成 2 小時：同一個 Cache 實例立即反映
+        config.apply(Map.of(
+                ConfigKey.TEMP_FILE_TIMEOUT_VALUE, "2", ConfigKey.TEMP_FILE_TIMEOUT_UNIT, "HOURS"));
+
+        assertThat(cache.ttlMillis()).isEqualTo(TimeUnit.HOURS.toMillis(2));
+    }
+
+    @Test
+    void loweringMaxSizeEvictsExcessOnNextWrite() {
+        final RuntimeConfigService config = config(10, TimeUnit.MINUTES, 8);
+        final TempFileCache cache = new TempFileCache(config);
+
+        for (int i = 0; i < 5; i++) {
+            cache.put("f" + i, file("f" + i, 60_000L));
+        }
+        assertThat(cache.all()).hasSize(5);
+
+        // 上限調小後，下一次寫入即淘汰多餘項目（不需要重啟或重建 Cache）
+        config.apply(Map.of(ConfigKey.TEMP_FILE_TIMEOUT_MAX_SIZE, "2"));
+        cache.put("f5", file("f5", 60_000L));
+
+        assertThat(cache.all()).hasSize(2);
     }
 }
