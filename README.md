@@ -12,6 +12,7 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 ## 主要特色
 - 🖼️ 支援拖拉貼上或選取圖片上傳，並即時產生預覽與大圖 Dialog 顯示
 - 📋 可快速貼上、管理、儲存多段文字，自動同步、快取、複製、刪除
+- 🔗 暫存檔案上傳：不落地、到期自動刪除，並產生可複製分享的下載連結
 - 🌒 內建「淺色/深色」主題，可隨時切換
 - 🌏 多語系架構，可快速切換語系（目前預設支援英文/繁中）
 - 🧩 Spring Boot + Vaadin Hilla 全端架構，後端與前端 TypeScript 型態全自動同步
@@ -52,9 +53,10 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 ├─ src
 │  ├─ main
 │  │  ├─ java/com/github/laplusijns     // Spring Boot 源碼，入口 Application.java
+│  │  │   - TempFileEndpoint/TempFileCache  // 暫存檔案上傳與到期清除
 │  │  ├─ frontend                        // React 前端界面 + Route + 多語
 │  │  │  ├─ index.html, themes, views
-│  │  │  ├─ @layout.tsx, @index.tsx, textClip.tsx
+│  │  │  ├─ @layout.tsx, @index.tsx, textClip.tsx, tempFile.tsx
 │  │  │  │   - 主要畫面/元件（如圖片上傳、剪貼板）
 │  │  └─ resources                       // 設定檔、國際化、靜態資源
 │  └─ test                               // 測試
@@ -77,6 +79,55 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 ### 3. 主題與語言切換
 - 側邊欄可切換「深/淺色」主題
 - 支援動態語系切換，並可用 localStorage 記憶
+
+### 4. 暫存檔案上傳（TempFile）
+上傳的檔案**不落地**：不寫入硬碟、不進資料庫，只暫存在 JVM 記憶體（Caffeine Cache），到期後自動刪除；暫存期間提供一組**可複製的下載連結**讓任何人取得檔案。適合「臨時把檔案傳給別人」的情境。
+
+#### 操作流程
+1. 側邊欄進入「上傳檔案」（`/tempFile`），頁面上方會顯示這台伺服器目前的保留時間（由 `jocb.temp-file-timeout` 決定）。
+2. 透過 **拖放／點擊選取／直接 Ctrl+V 貼上** 上傳，Upload 設定為 `noAuto`，選好檔案後立即送出。
+3. 上傳成功後清單最前面會出現一張卡片，顯示檔名、大小、MIME type、**剩餘時間倒數**與**到期時間**；同一時間清單只保留一份，重複上傳同一檔案也會建立新連結。
+4. 按「複製 URL」即可把下載連結放進剪貼簿（含成功／失敗提示）；按「顯示連結」會用 Dialog 顯示完整連結，方便手動複製或貼到別的地方。
+5. 需要時可按「下載」直接取得檔案，或按「刪除」提前移除（提前刪除後連結立即失效）。
+6. 到期後卡片會變灰並標示「已過期」，複製與下載按鈕都會被停用，避免分享出無效連結。
+
+#### 暫存與到期刪除機制
+- **儲存**：`TempFileEndpoint.uploadTempFile` 讀出 bytes 後包成 `TempFileObject`（`bytes` 以 `@JsonIgnore` 標註，不會被 Hilla 序列化回前端）放入 `TempFileCache`。
+- **TTL**：`TempFileCache` 以 Caffeine 的 `expireAfter` 為每個項目設定到期時間，**到期時間 = 建立時間 + `jocb.temp-file-timeout`**（預設 20 分鐘）。讀取（下載）不會延長期限，連結的有效期間從上傳那刻就固定。
+- **三重清除**：
+  1. Caffeine TTL 到期 → `removalListener` 收到 `EXPIRED` 並推送 `EXPIRE` 事件，前端即時把卡片標記為已過期。
+  2. `@Scheduled(fixedDelay = 60s)` 的 `purgeExpired()` 定期掃描補清，避免沒有人讀取時記憶體較晚才釋放。
+  3. `maximumSize`（`jocb.temp-file-timeout.max-size`，預設 64）作為記憶體保護上限，超出時淘汰最久未使用的檔案，並同樣以 `EXPIRE` 通知前端。
+- **重啟即清空**：檔案只在記憶體，服務重啟後所有連結自然失效（與專案其他功能一致的取捨）。
+
+設定方式（`application.properties` 或環境變數）：
+
+| 設定 | 環境變數 | 預設 |
+| --- | --- | --- |
+| `jocb.temp-file-timeout.value` | `TEMP_FILE_TIMEOUT` | `20` |
+| `jocb.temp-file-timeout.unit` | `TEMP_FILE_TIMEOUT_UNIT` | `MINUTES` |
+| `jocb.temp-file-timeout.max-size` | `TEMP_FILE_MAX_SIZE` | `64` |
+
+#### 下載連結的產生與複製
+- 連結格式：`{origin}{contextPath}/blob/temp/{id}`，例如 `http://localhost:8080/blob/temp/0f3c…`。
+  - `id` 為上傳時產生的 UUID，與原始檔名脫鉤，避免檔名碰撞與資訊洩漏。
+  - `contextPath` 由後端 `TempFileEndpoint.contextPath()` 提供，部署在子路徑時仍然正確；`origin` 取 `window.location.origin`。
+- 後端由 `BlobController#downloadTempFile` 回應，成功時回 `200` + `Content-Disposition: attachment; filename*=UTF-8''…`（中文檔名可正常下載）與 `Cache-Control: no-store`，確保檔案到期後不會被瀏覽器／代理從快取取出。
+- 前端「複製 URL」使用 `navigator.clipboard.writeText`；若在非 HTTPS 環境或權限被拒，會自動退回 `textarea + document.execCommand('copy')`，仍失敗則彈出 Dialog 顯示連結讓使用者手動複製，並提示複製失敗。
+
+#### 逾時後的行為與錯誤處理
+| 情境 | 前端行為 | 後端回應 |
+| --- | --- | --- |
+| 倒數歸零 | 卡片立即變灰、顯示「已過期」，按鈕停用，並跳出提示 | — |
+| 到期瞬間（其他分頁／其他使用者） | 透過 `subscribeTempFileUpdates` 收到 `EXPIRE` 事件，同步更新 | Caffeine `removalListener` 推播 |
+| 直接開啟已失效的連結 | 提示「此連結已過期」，不提供複製 | `410 Gone` + 純文字說明 |
+| 伺服器已重啟 | 卡片刷新後消失 | `410 Gone` |
+| 檔案超過 10 MB | 提示「檔案太大（上限 10 MB）」 | `TempFileException(FILE_TOO_LARGE)`；Spring 端為 `413` |
+| 空檔案 | 提示「檔案為空或未選擇」 | `TempFileException(EMPTY_FILE)` |
+| 複製失敗 | 退回 execCommand，再失敗則開 Dialog 顯示連結 | — |
+| 刪除失敗／載入失敗 | Notification 顯示失敗訊息 | 對應 `boolean` / 例外 |
+
+> 安全性提醒：此頁面所有端點為 `@AnonymousAllowed`，任何拿到連結的人都能下載，屬「知道連結即可存取」的設計。若要公開部署，請自行加上驗證、限流，或改為一次性下載（下載後立即 `deleteTempFile`）。
 
 ---
 

@@ -1,0 +1,117 @@
+package com.github.laplusijns;
+
+import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.auth.AnonymousAllowed;
+import com.vaadin.hilla.Endpoint;
+import com.vaadin.hilla.EndpointSubscription;
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * 暫存檔案端點。
+ *
+ * <p>上傳的檔案不會寫入硬碟或資料庫，只放在 {@link TempFileCache}（記憶體 Cache）中；回傳的 {@link TempFileObject} 帶有 {@code id} 與 {@code expired}，前端據此組出可分享的下載連結：
+ * {@code {origin}{contextPath}/blob/temp/{id}}。
+ */
+@Endpoint
+@AnonymousAllowed
+public class TempFileEndpoint {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TempFileEndpoint.class);
+
+    /** 與 spring.servlet.multipart.max-file-size 對齊，作為第一道友善錯誤提示。 */
+    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
+
+    private final TempFileCache tempFileCache;
+    private final long ttlMillis;
+
+    public TempFileEndpoint(final TempFileCache tempFileCache) {
+        super();
+        this.tempFileCache = tempFileCache;
+        this.ttlMillis = tempFileCache.ttlMillis();
+    }
+
+    /**
+     * 上傳檔案並暫存。
+     *
+     * @param file 使用者選取／貼上的檔案
+     * @return 暫存檔案的 metadata（不含內容）
+     * @throws IOException 讀取上傳內容失敗時
+     * @throws TempFileException 檔案為空或超過大小限制時
+     */
+    @NonNull
+    public TempFileObject uploadTempFile(@NonNull final MultipartFile file) throws IOException {
+        if (file.isEmpty() || file.getSize() <= 0) {
+            throw new TempFileException(TempFileError.EMPTY_FILE);
+        }
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new TempFileException(TempFileError.FILE_TOO_LARGE);
+        }
+
+        final byte[] bytes = file.getBytes();
+        final long now = System.currentTimeMillis();
+        final String id = UUID.randomUUID().toString();
+        final String filename = sanitizeFilename(file.getOriginalFilename());
+
+        final TempFileObject fileObject = new TempFileObject(
+                id, filename, bytes, bytes.length, file.getContentType(), now, now + ttlMillis);
+
+        tempFileCache.put(id, fileObject);
+        LOG.debug("temp file uploaded: id={}, name={}, size={}", id, filename, bytes.length);
+        return fileObject;
+    }
+
+    /** 目前仍在暫存中（未到期）的檔案清單。 */
+    @NonNull
+    public Collection<@NonNull TempFileObject> tempFiles() {
+        return tempFileCache.all();
+    }
+
+    /** 手動刪除暫存檔案；回傳是否確實刪除。 */
+    public boolean deleteTempFile(@NonNull final String id) {
+        return tempFileCache.delete(id);
+    }
+
+    public void deleteAllTempFiles() {
+        tempFileCache.deleteAll();
+    }
+
+    /** 暫存檔案的存活時間（秒），前端用來顯示「上傳後可保留多久」的說明。 */
+    @NonNull
+    public Long tempFileTtlSeconds() {
+        return ttlMillis / 1000L;
+    }
+
+    @NonNull
+    public EndpointSubscription<@NonNull List<@NonNull TempFileEvent>> subscribeTempFileUpdates() {
+        return EndpointSubscription.of(tempFileCache.sub(), () -> {});
+    }
+
+    /** 目前 request 的 context path（部署於子路徑時，用於組出正確的下載連結）。 */
+    @NonNull
+    public String contextPath() {
+        return VaadinService.getCurrentRequest().getContextPath();
+    }
+
+    /** 去除路徑成分，避免原始檔名含有 {@code ../} 之類內容被寫進 Content-Disposition 或顯示於頁面。 */
+    private static String sanitizeFilename(final @Nullable String original) {
+        if (original == null || original.isBlank()) {
+            return "download";
+        }
+        final String normalized = original.replace('\\', '/');
+        final String base = normalized.substring(normalized.lastIndexOf('/') + 1);
+        final String trimmed = base.strip();
+        if (trimmed.isBlank() || ".".equals(trimmed) || "..".equals(trimmed)) {
+            return "download";
+        }
+        // 也去掉會讓瀏覽器誤判的引號、換行與 NUL
+        return trimmed.replaceAll("[\\r\\n\"\\u0000]", "_");
+    }
+}
