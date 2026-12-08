@@ -131,6 +131,24 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 
 ---
 
+## 技術棧版本
+
+| 元件 | 版本 | 說明 |
+| --- | --- | --- |
+| Java | 25 | `maven.compiler.release=25` |
+| Spring Boot | 4.0.10 | parent POM |
+| Spring AI | 2.1.0 | 底層改用官方 `openai-java` SDK（`OpenAiSetup`） |
+| Vaadin / Hilla | 25.3.8 | 由 `vaadin-bom` 統一管理 |
+| Node.js | ≥ 24 | Vaadin 25.3 要求；本機版本不足時會自動下載到 `~/.vaadin` |
+| Vite | 8.x | 由 Vaadin 產生至 `package.json` |
+| 建置工具 | Maven 3.8+ | 透過 `mvnw` 使用 |
+
+> 升級 Vaadin 版本時，`package.json` 與 `package-lock.json` 會由 `vaadin-maven-plugin` 重新產生，請一併提交。
+> `src/main/frontend/themes/<theme>/theme.json` 的 `lumoImports` 設定自 Vaadin 25 起已移除，Lumo 模組會自動載入；
+> 若需要 utility class，請在 `AppShellConfigurator` 實作類上加入 `@StyleSheet(Lumo.UTILITY_STYLESHEET)`。
+
+---
+
 ## 延伸閱讀 & 技術支援
 - Vaadin 文件：[https://vaadin.com/docs/latest/](https://vaadin.com/docs/latest/)
 - Vaadin 框架討論：[https://vaadin.com/forum](https://vaadin.com/forum)
