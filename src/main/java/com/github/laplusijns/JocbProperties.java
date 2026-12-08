@@ -13,6 +13,8 @@ public class JocbProperties {
     private TempFileTimeout tempFileTimeout = new TempFileTimeout();
     private Boolean enableThumbnail = Boolean.FALSE;
     private Integer sizeThumbnail = 300;
+    /** 單一上傳檔案大小上限（bytes），預設 512 MB；對齊 spring.servlet.multipart.max-file-size。 */
+    private Long maxUploadSize = 512L * 1024 * 1024;
 
     public TextTimeout getTextTimeout() {
         return textTimeout;
@@ -52,6 +54,14 @@ public class JocbProperties {
 
     public void setSizeThumbnail(final Integer sizeThumbnail) {
         this.sizeThumbnail = sizeThumbnail;
+    }
+
+    public Long getMaxUploadSize() {
+        return maxUploadSize;
+    }
+
+    public void setMaxUploadSize(final Long maxUploadSize) {
+        this.maxUploadSize = maxUploadSize;
     }
 
     public static class TimeoutBase {

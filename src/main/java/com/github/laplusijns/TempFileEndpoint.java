@@ -26,16 +26,13 @@ public class TempFileEndpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(TempFileEndpoint.class);
 
-    /** 與 spring.servlet.multipart.max-file-size 對齊，作為第一道友善錯誤提示。 */
-    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
-
     private final TempFileCache tempFileCache;
-    private final long ttlMillis;
+    private final JocbProperties properties;
 
-    public TempFileEndpoint(final TempFileCache tempFileCache) {
+    public TempFileEndpoint(final TempFileCache tempFileCache, final JocbProperties properties) {
         super();
         this.tempFileCache = tempFileCache;
-        this.ttlMillis = tempFileCache.ttlMillis();
+        this.properties = properties;
     }
 
     /**
@@ -51,7 +48,8 @@ public class TempFileEndpoint {
         if (file.isEmpty() || file.getSize() <= 0) {
             throw new TempFileException(TempFileError.EMPTY_FILE);
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
+        // 大小上限由 jocb.max-upload-size 決定（預設 512 MB），可由環境變數覆寫
+        if (file.getSize() > properties.getMaxUploadSize()) {
             throw new TempFileException(TempFileError.FILE_TOO_LARGE);
         }
 
@@ -59,6 +57,8 @@ public class TempFileEndpoint {
         final long now = System.currentTimeMillis();
         final String id = UUID.randomUUID().toString();
         final String filename = sanitizeFilename(file.getOriginalFilename());
+        // 每次上傳都取「當下生效」的 TTL，設定頁面調整後立即套用（不需重啟）
+        final long ttlMillis = tempFileCache.ttlMillis();
 
         final TempFileObject fileObject = new TempFileObject(
                 id, filename, bytes, bytes.length, file.getContentType(), now, now + ttlMillis);
@@ -86,7 +86,13 @@ public class TempFileEndpoint {
     /** 暫存檔案的存活時間（秒），前端用來顯示「上傳後可保留多久」的說明。 */
     @NonNull
     public Long tempFileTtlSeconds() {
-        return ttlMillis / 1000L;
+        return tempFileCache.ttlMillis() / 1000L;
+    }
+
+    /** 單一檔案大小上限（bytes），前端用來在選檔前先做友善提示。 */
+    @NonNull
+    public Long maxFileSizeBytes() {
+        return properties.getMaxUploadSize();
     }
 
     @NonNull

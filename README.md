@@ -54,12 +54,14 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 │  ├─ main
 │  │  ├─ java/com/github/laplusijns     // Spring Boot 源碼，入口 Application.java
 │  │  │   - TempFileEndpoint/TempFileCache  // 暫存檔案上傳與到期清除
+│  │  │   - config/RuntimeConfigService     // 熱配置：設定頁面調整後即時生效
 │  │  ├─ frontend                        // React 前端界面 + Route + 多語
 │  │  │  ├─ index.html, themes, views
-│  │  │  ├─ @layout.tsx, @index.tsx, textClip.tsx, tempFile.tsx
-│  │  │  │   - 主要畫面/元件（如圖片上傳、剪貼板）
+│  │  │  ├─ @layout.tsx, @index.tsx, textClip.tsx, tempFile.tsx, settings.tsx
+│  │  │  │   - 主要畫面/元件（如圖片上傳、剪貼板、設定頁面）
 │  │  └─ resources                       // 設定檔、國際化、靜態資源
 │  └─ test                               // 測試
+├─ config/runtime-config.properties      // 熱配置覆寫檔（執行期產生，不進版控）
 ├─ package.json, pom.xml                 // 前後端依賴/設定
 ├─ vite.config.ts                        // 前端打包設定
 └─ README.md
@@ -107,6 +109,7 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 | `jocb.temp-file-timeout.value` | `TEMP_FILE_TIMEOUT` | `20` |
 | `jocb.temp-file-timeout.unit` | `TEMP_FILE_TIMEOUT_UNIT` | `MINUTES` |
 | `jocb.temp-file-timeout.max-size` | `TEMP_FILE_MAX_SIZE` | `64` |
+| `jocb.max-upload-size` | `MAX_UPLOAD_SIZE` | `536870912`（512 MB） |
 
 #### 下載連結的產生與複製
 - 連結格式：`{origin}{contextPath}/blob/temp/{id}`，例如 `http://localhost:8080/blob/temp/0f3c…`。
@@ -122,12 +125,41 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 | 到期瞬間（其他分頁／其他使用者） | 透過 `subscribeTempFileUpdates` 收到 `EXPIRE` 事件，同步更新 | Caffeine `removalListener` 推播 |
 | 直接開啟已失效的連結 | 提示「此連結已過期」，不提供複製 | `410 Gone` + 純文字說明 |
 | 伺服器已重啟 | 卡片刷新後消失 | `410 Gone` |
-| 檔案超過 10 MB | 提示「檔案太大（上限 10 MB）」 | `TempFileException(FILE_TOO_LARGE)`；Spring 端為 `413` |
+| 檔案超過上限 | 提示「檔案太大（上限 512 MB）」 | `TempFileException(FILE_TOO_LARGE)`；Spring 端為 `413` |
 | 空檔案 | 提示「檔案為空或未選擇」 | `TempFileException(EMPTY_FILE)` |
 | 複製失敗 | 退回 execCommand，再失敗則開 Dialog 顯示連結 | — |
 | 刪除失敗／載入失敗 | Notification 顯示失敗訊息 | 對應 `boolean` / 例外 |
 
 > 安全性提醒：此頁面所有端點為 `@AnonymousAllowed`，任何拿到連結的人都能下載，屬「知道連結即可存取」的設計。若要公開部署，請自行加上驗證、限流，或改為一次性下載（下載後立即 `deleteTempFile`）。
+
+### 5. 設定頁面（熱配置 / Hot Config）
+
+側邊欄進入「設定」（`/settings`），可檢視並調整所有可執行期修改的設定，**按下「儲存並套用」後立即生效，不需要重啟或重新部署**。
+
+#### 可調整的項目
+依「每個過期策略一張卡片」分組，每組都可調「存活時間數值 + 時間單位 + 容量上限」：
+
+| 分組 | 設定項目 |
+| --- | --- |
+| 文字剪貼板過期策略 | `jocb.text-timeout.value` / `.unit` / `.max-size` |
+| 圖片過期策略 | `jocb.image-timeout.value` / `.unit` / `.max-size` |
+| 暫存檔案過期策略 | `jocb.temp-file-timeout.value` / `.unit` / `.max-size` |
+| 縮圖 | `jocb.enable-thumbnail`、`jocb.size-thumbnail` |
+
+以上項目都是真正的熱配置：儲存後立即生效，不需要重啟或重新部署。
+
+#### 運作方式
+- **生效值 vs 啟動值**：`JocbProperties` 仍負責在啟動時讀取 `application.properties` / 環境變數；`RuntimeConfigService` 在此之上維護一份「生效值」。所有使用端（`TextCache`、`ImageCache`、`TempFileCache`、`EndpointService`、`BlobController`）都改為**每次使用時才讀取**，不再於建構時快取，因此調整後立即反映在下一次上傳／下載／顯示。
+- **TTL 熱調整**：Caffeine 的 `expireAfterWrite` 會把 TTL 固定在 builder 階段，這裡改用 `ConfigurableExpiry`（實作 `Expiry`）在**每次寫入時**才向 `RuntimeConfigService` 取當下 TTL。因此調整後：之後寫入的項目用新 TTL，已在快取中的項目維持原本到期時間，不會被提前清掉或意外續命。
+- **容量上限熱調整**：`maximumSize` 同樣只能固定在建置時，改為每次寫入後依當下上限淘汰多餘項目（`trimToConfiguredSize()`），把上限調小也會立即生效。
+- **持久化**：只有「與啟動值不同」的項目會寫入 `jocb.hot-config.file`（預設 `config/runtime-config.properties`，已列入 `.gitignore`）。檔案採「先寫暫存檔再原子搬移」，避免讀到半套設定；下次啟動時自動覆蓋設定檔的值，因此重啟後不會變回去。**`application.properties` 本身永遠不會被修改。**
+- **外部變更偵測**：每 5 秒檢查覆寫檔的修改時間，若有人直接編輯（或由其他節點寫入）會自動重新載入，形成「設定頁面 ↔ 檔案」雙向同步。
+- **校驗**：所有值都由後端校驗（型別、`1 ~ 525600` 的存活時間、`16 ~ 4096` 的縮圖尺寸、時間單位白名單等）。採「全部成功或全部不動」，只要有一項不合法就整批拒絕，不會只套用一半。
+- **還原**：可單項還原，或「全部還原為啟動值」；還原後該項目會從覆寫檔移除。
+相關端點：`ConfigEndpoint`（`configs` / `updateConfigs` / `resetConfigs` / `overrideFile` / `persistenceEnabled`），
+核心實作在 `com.github.laplusijns.config`（`ConfigKey`、`RuntimeConfigService`、`ConfigEntry`、`ConfigResult`）。
+
+> 本專案為內網使用，不考慮風控與越權問題，因此 `ConfigEndpoint` 未加上任何驗證或來源限制。
 
 ---
 

@@ -73,6 +73,31 @@ Jocb is a modern full-stack example built with Java Spring Boot (backend), Vaadi
 - Sidebar toggle for light/dark mode
 - Dynamically switch languages, setting saved to localStorage
 
+### 4. Settings Page (Hot Config)
+
+Open **Settings** (`/settings`) from the sidebar to inspect and change every runtime-editable setting. Pressing **Save and apply** takes effect **immediately — no restart or redeploy**.
+
+Each expiry strategy has its own card with "time to live + unit + max size":
+
+| Section | Settings |
+| --- | --- |
+| Text clipboard expiry | `jocb.text-timeout.value` / `.unit` / `.max-size` |
+| Image expiry | `jocb.image-timeout.value` / `.unit` / `.max-size` |
+| Temp file expiry | `jocb.temp-file-timeout.value` / `.unit` / `.max-size` |
+| Thumbnails | `jocb.enable-thumbnail`, `jocb.size-thumbnail` |
+
+All of these are genuinely hot: saving applies the value immediately, with no restart or redeploy.
+
+How it works:
+- `JocbProperties` still loads `application.properties` / env vars at startup; `RuntimeConfigService` keeps an "effective value" layer on top. All consumers (`TextCache`, `ImageCache`, `TempFileCache`, `EndpointService`, `BlobController`) now read the value **on every use** instead of caching it in the constructor.
+- TTL is applied through a custom `Expiry` (`ConfigurableExpiry`) that queries the current TTL on each write, so Caffeine's fixed `expireAfterWrite` limitation no longer applies. New entries use the new TTL; existing entries keep their original expiry.
+- Capacity limits are enforced by `trimToConfiguredSize()` after each write, so lowering the limit also takes effect immediately.
+- Only values that differ from startup values are written to `jocb.hot-config.file` (default `config/runtime-config.properties`, git-ignored), using an atomic temp-file + move. The override file is re-applied on the next startup, so changes survive a restart; `application.properties` is never modified.
+- The override file is polled every 5 seconds, so editing it by hand (or from another node) is picked up automatically.
+- All values are validated on the server (type, `1 ~ 525600` TTL, `16 ~ 4096` thumbnail size, allowed time units). Validation is all-or-nothing: if any item is invalid the whole batch is rejected.
+- Individual items or everything can be reset to the startup values.
+> This project is meant for intranet use and does not consider risk-control concerns, so `ConfigEndpoint` deliberately has no authentication or origin restriction.
+
 ---
 
 ## Tech Stack Versions

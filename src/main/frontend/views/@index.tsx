@@ -85,6 +85,7 @@ export default function UploadView() {
           const status = response?.status;
 
           if (status === 413) {
+            // 413 由 multipart 層直接擋下（上限比 jocb.max-upload-size 寬鬆）
             message = translate(key`file.upload.tooLarge`);
           } else {
             message = translate(key`status.fail`);
