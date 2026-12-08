@@ -252,6 +252,10 @@ public class RuntimeConfigService {
         for (final ConfigKey key : keys) {
             changes.put(key, startupValues.get(key));
         }
+        // 空清單時仍要走完 apply，讓呼叫端拿到一致的 ConfigResult（而不是被 apply 當成「沒有變更」而略過）
+        if (changes.isEmpty()) {
+            return ConfigResult.ok(List.of(), entries());
+        }
         return apply(changes);
     }
 
