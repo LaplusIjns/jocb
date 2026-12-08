@@ -82,16 +82,11 @@ Each expiry strategy has its own card with "time to live + unit + max size":
 | Section | Settings |
 | --- | --- |
 | Text clipboard expiry | `jocb.text-timeout.value` / `.unit` / `.max-size` |
-| Max text length | `jocb.max-text-length` |
 | Image expiry | `jocb.image-timeout.value` / `.unit` / `.max-size` |
 | Temp file expiry | `jocb.temp-file-timeout.value` / `.unit` / `.max-size` |
 | Thumbnails | `jocb.enable-thumbnail`, `jocb.size-thumbnail` |
-| Upload limit | `jocb.max-upload-size` |
-| AI OCR | `jocb.ocr.timeout-seconds`, `jocb.ocr.max-retries` (**restart required**, see below) |
 
-Everything except AI OCR is genuinely hot: saving applies the value immediately, with no restart or redeploy.
-
-Why AI OCR is only partly hot: `JocbLLMConfig` builds the `OpenAiChatModel` (and its HTTP client timeout) once at startup, and a client cannot be swapped at runtime. `jocb.ocr.*` can therefore be edited, validated and persisted from the settings page, but only takes full effect after a restart — the card is labelled accordingly. Making it truly hot would mean rebuilding the client per call or moving the timeout into a mutable request interceptor.
+All of these are genuinely hot: saving applies the value immediately, with no restart or redeploy.
 
 How it works:
 - `JocbProperties` still loads `application.properties` / env vars at startup; `RuntimeConfigService` keeps an "effective value" layer on top. All consumers (`TextCache`, `ImageCache`, `TempFileCache`, `EndpointService`, `BlobController`) now read the value **on every use** instead of caching it in the constructor.
@@ -99,10 +94,8 @@ How it works:
 - Capacity limits are enforced by `trimToConfiguredSize()` after each write, so lowering the limit also takes effect immediately.
 - Only values that differ from startup values are written to `jocb.hot-config.file` (default `config/runtime-config.properties`, git-ignored), using an atomic temp-file + move. The override file is re-applied on the next startup, so changes survive a restart; `application.properties` is never modified.
 - The override file is polled every 5 seconds, so editing it by hand (or from another node) is picked up automatically.
-- All values are validated on the server (type, `1 ~ 525600` TTL, `16 ~ 4096` thumbnail size, `1024 ~ 1073741824` upload limit, `0 ~ 10` OCR retries, allowed time units). Validation is all-or-nothing: if any item is invalid the whole batch is rejected.
+- All values are validated on the server (type, `1 ~ 525600` TTL, `16 ~ 4096` thumbnail size, allowed time units). Validation is all-or-nothing: if any item is invalid the whole batch is rejected.
 - Individual items or everything can be reset to the startup values.
-- Raising `jocb.max-upload-size` is still bounded by `spring.servlet.multipart.max-file-size` (default `1GB`), which is a container-level setting fixed at startup.
-
 > This project is meant for intranet use and does not consider risk-control concerns, so `ConfigEndpoint` deliberately has no authentication or origin restriction.
 
 ---

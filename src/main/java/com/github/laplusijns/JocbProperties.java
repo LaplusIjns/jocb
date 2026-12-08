@@ -11,13 +11,10 @@ public class JocbProperties {
     private TextTimeout textTimeout = new TextTimeout();
     private ImageTimeout imageTimeout = new ImageTimeout();
     private TempFileTimeout tempFileTimeout = new TempFileTimeout();
-    private Ocr ocr = new Ocr();
     private Boolean enableThumbnail = Boolean.FALSE;
     private Integer sizeThumbnail = 300;
-    /** 單一上傳檔案大小上限（bytes），預設 10 MB；對齊 spring.servlet.multipart.max-file-size。 */
-    private Long maxUploadSize = 10L * 1024 * 1024;
-    /** 文字剪貼板單筆內容長度上限（字元）。 */
-    private Integer maxTextLength = 100_000;
+    /** 單一上傳檔案大小上限（bytes），預設 512 MB；對齊 spring.servlet.multipart.max-file-size。 */
+    private Long maxUploadSize = 512L * 1024 * 1024;
 
     public TextTimeout getTextTimeout() {
         return textTimeout;
@@ -65,50 +62,6 @@ public class JocbProperties {
 
     public void setMaxUploadSize(final Long maxUploadSize) {
         this.maxUploadSize = maxUploadSize;
-    }
-
-    public Integer getMaxTextLength() {
-        return maxTextLength;
-    }
-
-    public void setMaxTextLength(final Integer maxTextLength) {
-        this.maxTextLength = maxTextLength;
-    }
-
-    public Ocr getOcr() {
-        return ocr;
-    }
-
-    public void setOcr(final Ocr ocr) {
-        this.ocr = ocr;
-    }
-
-    /**
-     * AI OCR 呼叫參數。
-     *
-     * <p>這些值會在建立 OpenAI client 時使用，因此只能影響之後建立的連線；在設定頁面調整後需重啟才會完全套用， 但仍可透過設定頁面檢視與預先修改。
-     */
-    public static class Ocr {
-        /** 呼叫 LLM 的逾時秒數。 */
-        private Integer timeoutSeconds = 60;
-        /** 失敗重試次數。 */
-        private Integer maxRetries = 2;
-
-        public Integer getTimeoutSeconds() {
-            return timeoutSeconds;
-        }
-
-        public void setTimeoutSeconds(final Integer timeoutSeconds) {
-            this.timeoutSeconds = timeoutSeconds;
-        }
-
-        public Integer getMaxRetries() {
-            return maxRetries;
-        }
-
-        public void setMaxRetries(final Integer maxRetries) {
-            this.maxRetries = maxRetries;
-        }
     }
 
     public static class TimeoutBase {

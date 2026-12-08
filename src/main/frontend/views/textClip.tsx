@@ -111,11 +111,7 @@ export default function ViewImagesView() {
       })
       .catch((err) => {
         console.error(err);
-        // 文字長度上限是熱配置，超過時後端回傳 TEXT_TOO_LARGE，直接顯示對應訊息
-        const message = String(err?.message ?? '').includes('TEXT_TOO_LARGE')
-          ? translate(key`textclip.error.tooLong`)
-          : translate(key`notify.text.fail`);
-        Notification.show(message, { duration: 3000, theme: 'error', position: 'top-center' });
+        Notification.show(translate(key`notify.text.fail`), { duration: 2000, theme: 'error', position: 'top-center' });
       });
   };
 

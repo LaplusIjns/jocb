@@ -9,7 +9,5 @@ public enum TempFileError {
     /** 上傳內容為空（0 bytes 或沒有選到檔案） */
     EMPTY_FILE,
     /** 檔案超過伺服器允許的大小（jocb.max-upload-size） */
-    FILE_TOO_LARGE,
-    /** 文字內容超過允許的長度（jocb.max-text-length） */
-    TEXT_TOO_LARGE
+    FILE_TOO_LARGE
 }

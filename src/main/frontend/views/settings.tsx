@@ -13,22 +13,14 @@ export const config: ViewConfig = {
   title: key`page.settings.title`,
 };
 
-/** 分組顯示順序：每個過期策略一組，最後是縮圖、上傳上限與 AI OCR。 */
-const SECTION_ORDER: Section[] = [
-  Section.TEXT,
-  Section.IMAGE,
-  Section.TEMP_FILE,
-  Section.THUMBNAIL,
-  Section.UPLOAD,
-  Section.OCR,
-];
+/** 分組顯示順序：每個過期策略一組，最後是縮圖。 */
+const SECTION_ORDER: Section[] = [Section.TEXT, Section.IMAGE, Section.TEMP_FILE, Section.THUMBNAIL];
 
 /** 同一組內的欄位順序：數值 → 單位 → 上限，和設定檔的寫法一致。 */
 const KEY_ORDER = [
   'text-timeout.value',
   'text-timeout.unit',
   'text-timeout.max-size',
-  'max-text-length',
   'image-timeout.value',
   'image-timeout.unit',
   'image-timeout.max-size',
@@ -37,16 +29,7 @@ const KEY_ORDER = [
   'temp-file-timeout.max-size',
   'enable-thumbnail',
   'size-thumbnail',
-  'max-upload-size',
-  'ocr.timeout-seconds',
-  'ocr.max-retries',
 ];
-
-/** 只在重啟後才完全套用的分組（client 建立後無法熱替換），在卡片上額外標示。 */
-const RESTART_REQUIRED_SECTIONS = new Set<Section>([Section.OCR]);
-
-/** 以 bytes 顯示的欄位，額外顯示人類可讀的大小。 */
-const BYTE_FIELDS = new Set(['max-upload-size']);
 
 /** 各過期策略的「數值 / 單位」欄位名稱，用於顯示換算後的保留時間。 */
 const TTL_FIELDS: Partial<Record<Section, { value: string; unit: string }>> = {
@@ -109,23 +92,6 @@ function formatDuration(ms: number): string {
     }
   }
   return `${ms} ${unitLabel('MILLISECONDS')}`;
-}
-
-/** 把 bytes 轉成人看得懂的大小，例如「10 MB」。 */
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
-  const units: [string, number][] = [
-    ['GB', 1024 ** 3],
-    ['MB', 1024 ** 2],
-    ['KB', 1024],
-  ];
-  for (const [unit, size] of units) {
-    if (bytes >= size) {
-      const value = bytes / size;
-      return `${Number.isInteger(value) ? value : value.toFixed(1)} ${unit}`;
-    }
-  }
-  return `${bytes} B`;
 }
 
 /** 是否與啟動值不同（record 的 modified() 不會傳到前端，這裡自己算）。 */
@@ -301,7 +267,6 @@ export default function SettingsView() {
   const renderRow = (entry: ConfigEntry) => {
     const isDraft = draft[entry.key!] !== undefined;
     const hint = fieldHint(entry);
-    const extra = BYTE_FIELDS.has(entry.key!) ? `= ${formatBytes(Number(valueOf(entry)))}` : undefined;
     return (
       <div
         key={entry.key}
@@ -336,14 +301,7 @@ export default function SettingsView() {
             <div style={{ fontSize: '0.8em', color: 'var(--lumo-secondary-text-color)', marginTop: 2 }}>{hint}</div>
           )}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {renderField(entry)}
-          {extra && (
-            <span style={{ fontSize: '0.75em', color: 'var(--lumo-secondary-text-color)', textAlign: 'right' }}>
-              {extra}
-            </span>
-          )}
-        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{renderField(entry)}</div>
         <div style={{ minWidth: 64, textAlign: 'right' }}>
           {isModified(entry) && (
             <Button theme="tertiary small" disabled={saving} onClick={() => resetOne(entry)}>
@@ -411,19 +369,6 @@ export default function SettingsView() {
             {TTL_FIELDS[section] && (
               <div style={{ marginTop: 10, fontSize: '0.85em', color: 'var(--lumo-secondary-text-color)' }}>
                 {tr('settings.effective.ttl')}: <b>{effectiveTtl(section)}</b>
-              </div>
-            )}
-            {RESTART_REQUIRED_SECTIONS.has(section) && (
-              <div
-                style={{
-                  marginTop: 10,
-                  padding: '8px 10px',
-                  borderRadius: 6,
-                  fontSize: '0.85em',
-                  background: 'var(--lumo-warning-color-10pct)',
-                  color: 'var(--lumo-warning-text-color)',
-                }}>
-                {tr('settings.restart.required')}
               </div>
             )}
           </div>

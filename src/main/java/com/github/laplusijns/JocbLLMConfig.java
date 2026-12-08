@@ -22,8 +22,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class JocbLLMConfig {
 
-    /** 呼叫 LLM 的逾時時間與重試次數改由設定檔／設定頁面提供（見 JocbProperties.Ocr）。 */
-    private final JocbProperties jocbProperties;
+    /** 呼叫 LLM 的逾時時間。 */
+    private static final Duration TIMEOUT = Duration.ofSeconds(60);
+
+    /** 失敗重試次數。 */
+    private static final int MAX_RETRIES = 2;
 
     @Value("${spring.ai.openai.base-url}")
     String baseUrl;
@@ -33,10 +36,6 @@ public class JocbLLMConfig {
 
     @Value("${spring.ai.openai.chat.options.model}")
     String optionsModel;
-
-    public JocbLLMConfig(final JocbProperties jocbProperties) {
-        this.jocbProperties = jocbProperties;
-    }
 
     @Bean
     ChatModel chatModel() {
@@ -68,8 +67,8 @@ public class JocbLLMConfig {
                 false,
                 false,
                 optionsModel,
-                timeout(),
-                jocbProperties.getOcr().getMaxRetries(),
+                TIMEOUT,
+                MAX_RETRIES,
                 null,
                 null,
                 ObservationRegistry.NOOP,
@@ -88,17 +87,13 @@ public class JocbLLMConfig {
                 false,
                 false,
                 optionsModel,
-                timeout(),
-                jocbProperties.getOcr().getMaxRetries(),
+                TIMEOUT,
+                MAX_RETRIES,
                 null,
                 null,
                 ObservationRegistry.NOOP,
                 null,
                 List.of());
-    }
-
-    private Duration timeout() {
-        return Duration.ofSeconds(jocbProperties.getOcr().getTimeoutSeconds());
     }
 
     @Bean(destroyMethod = "close", name = "ocrExecutor")

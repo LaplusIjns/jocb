@@ -103,10 +103,6 @@ public class EndpointService {
 
     @NonNull
     public TextObject uploadText(@NonNull final String text) {
-        // 長度上限每次讀取當下生效值；超過時丟出與暫存檔案相同的業務錯誤，前端可一致處理
-        if (text.length() > config.maxTextLength()) {
-            throw new TempFileException(TempFileError.TEXT_TOO_LARGE);
-        }
         final long expired = System.currentTimeMillis() + config.textTtlMillis();
         final TextObject textObject = new TextObject(expired, text);
         textCache.put(textObject);
