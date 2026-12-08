@@ -70,6 +70,21 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
+/** 把 bytes 轉成人看得懂的大小，用於「上限 10 MB」這類提示。 */
+function formatLimit(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 ** 3) {
+    const value = bytes / 1024 ** 3;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} GB`;
+  }
+  if (bytes >= 1024 ** 2) {
+    const value = bytes / 1024 ** 2;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
 function formatDateTime(epoch: number) {
   const d = new Date(epoch);
   const pad = (n: number) => `${n}`.padStart(2, '0');
@@ -108,6 +123,8 @@ export default function TempFileView() {
   const [uploading, setUploading] = useState(false);
   const [contextPath, setContextPath] = useState('');
   const [ttlSeconds, setTtlSeconds] = useState(0);
+  // 單檔大小上限（bytes）：由後端熱配置提供，調大調小都立即反映在提示文字上
+  const [maxBytes, setMaxBytes] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   // 下載連結 Dialog
   const [linkDialog, setLinkDialog] = useState<{ title: string; url: string } | null>(null);
@@ -135,6 +152,9 @@ export default function TempFileView() {
     TempFileEndpoint.tempFileTtlSeconds()
       .then(setTtlSeconds)
       .catch(() => setTtlSeconds(0));
+    TempFileEndpoint.maxFileSizeBytes()
+      .then(setMaxBytes)
+      .catch(() => setMaxBytes(0));
     TempFileEndpoint.tempFiles()
       .then((list) => {
         setFiles(list.filter((f) => !!f).map((f) => toRow(f)));
@@ -203,11 +223,22 @@ export default function TempFileView() {
   }, [now, files]);
 
   /* ====== 上傳 ====== */
+  const tooLargeMessage = () =>
+    translate(key`tempfile.error.tooLarge`).replace('{0}', maxBytes > 0 ? formatLimit(maxBytes) : '');
+
   const handleUploadRequest = async (e: UploadRequestEvent) => {
     e.preventDefault();
     const target = e.target as UploadElement;
     const file = e.detail.file as UploadFile;
     setUploading(true);
+
+    // 選檔後先做一次本地檢查，避免把註定被拒絕的大檔案整個送上伺服器
+    if (maxBytes > 0 && (file.size ?? 0) > maxBytes) {
+      Notification.show(tooLargeMessage(), { duration: 3000, theme: 'error', position: 'top-center' });
+      setUploading(false);
+      target.files = [];
+      return;
+    }
 
     TempFileEndpoint.uploadTempFile(file)
       .then((result) => {
@@ -226,7 +257,7 @@ export default function TempFileView() {
         console.error('暫存上傳失敗', err);
         const code = extractErrorCode(err);
         let message = translate(key`status.fail`);
-        if (code === 'FILE_TOO_LARGE') message = translate(key`tempfile.error.tooLarge`);
+        if (code === 'FILE_TOO_LARGE') message = tooLargeMessage();
         else if (code === 'EMPTY_FILE') message = translate(key`tempfile.error.empty`);
         else if (err instanceof Error && err.message) message = err.message;
         Notification.show(message, { duration: 3000, theme: 'error', position: 'top-center' });
@@ -363,6 +394,11 @@ export default function TempFileView() {
             </b>{' '}
             {translate(key`tempfile.hint.suffix`)}
           </p>
+          {maxBytes > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: '0.85em', color: 'var(--lumo-secondary-text-color)' }}>
+              {translate(key`tempfile.hint.maxsize`)} <b>{formatLimit(maxBytes)}</b>
+            </p>
+          )}
         </div>
       </Card>
 

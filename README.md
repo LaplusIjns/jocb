@@ -109,6 +109,7 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 | `jocb.temp-file-timeout.value` | `TEMP_FILE_TIMEOUT` | `20` |
 | `jocb.temp-file-timeout.unit` | `TEMP_FILE_TIMEOUT_UNIT` | `MINUTES` |
 | `jocb.temp-file-timeout.max-size` | `TEMP_FILE_MAX_SIZE` | `64` |
+| `jocb.max-upload-size` | `MAX_UPLOAD_SIZE` | `10485760`（10 MB） |
 
 #### 下載連結的產生與複製
 - 連結格式：`{origin}{contextPath}/blob/temp/{id}`，例如 `http://localhost:8080/blob/temp/0f3c…`。
@@ -124,7 +125,7 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 | 到期瞬間（其他分頁／其他使用者） | 透過 `subscribeTempFileUpdates` 收到 `EXPIRE` 事件，同步更新 | Caffeine `removalListener` 推播 |
 | 直接開啟已失效的連結 | 提示「此連結已過期」，不提供複製 | `410 Gone` + 純文字說明 |
 | 伺服器已重啟 | 卡片刷新後消失 | `410 Gone` |
-| 檔案超過 10 MB | 提示「檔案太大（上限 10 MB）」 | `TempFileException(FILE_TOO_LARGE)`；Spring 端為 `413` |
+| 檔案超過上限 | 選檔後先在本地比對上限並提示「檔案太大（上限 10 MB）」，不送出請求；後端仍會再檢查一次 | `TempFileException(FILE_TOO_LARGE)`；Spring 端為 `413` |
 | 空檔案 | 提示「檔案為空或未選擇」 | `TempFileException(EMPTY_FILE)` |
 | 複製失敗 | 退回 execCommand，再失敗則開 Dialog 顯示連結 | — |
 | 刪除失敗／載入失敗 | Notification 顯示失敗訊息 | 對應 `boolean` / 例外 |
@@ -141,9 +142,17 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 | 分組 | 設定項目 |
 | --- | --- |
 | 文字剪貼板過期策略 | `jocb.text-timeout.value` / `.unit` / `.max-size` |
+| 文字長度上限 | `jocb.max-text-length` |
 | 圖片過期策略 | `jocb.image-timeout.value` / `.unit` / `.max-size` |
 | 暫存檔案過期策略 | `jocb.temp-file-timeout.value` / `.unit` / `.max-size` |
 | 縮圖 | `jocb.enable-thumbnail`、`jocb.size-thumbnail` |
+| 上傳大小上限 | `jocb.max-upload-size` |
+| AI OCR | `jocb.ocr.timeout-seconds`、`jocb.ocr.max-retries`（**需重啟**，見下） |
+
+除了 AI OCR 之外，所有項目都是真正的熱配置：儲存後立即生效，不需要重啟或重新部署。
+
+#### AI OCR 為什麼只能部分熱配置
+`JocbLLMConfig` 在啟動時就依 `spring.ai.openai.*` 建好 `OpenAiChatModel`（含底層 `HttpClient` 的 timeout），client 一旦建立就無法熱替換。因此 `jocb.ocr.*` 在設定頁面可以調整、校驗並寫入覆寫檔，但**要重啟後才會完全生效**；畫面上會以「需重啟」標示並附上黃色提示。若之後真的需要熱切換，得改成每次呼叫時重建 client（或改用可動態設定的 `RestClient` 攔截器），屬於較大的重構。
 
 #### 運作方式
 - **生效值 vs 啟動值**：`JocbProperties` 仍負責在啟動時讀取 `application.properties` / 環境變數；`RuntimeConfigService` 在此之上維護一份「生效值」。所有使用端（`TextCache`、`ImageCache`、`TempFileCache`、`EndpointService`、`BlobController`）都改為**每次使用時才讀取**，不再於建構時快取，因此調整後立即反映在下一次上傳／下載／顯示。
@@ -151,13 +160,14 @@ Jocb 是一套基於 Java Spring Boot (後端) + Vaadin Hilla (全端 API 生成
 - **容量上限熱調整**：`maximumSize` 同樣只能固定在建置時，改為每次寫入後依當下上限淘汰多餘項目（`trimToConfiguredSize()`），把上限調小也會立即生效。
 - **持久化**：只有「與啟動值不同」的項目會寫入 `jocb.hot-config.file`（預設 `config/runtime-config.properties`，已列入 `.gitignore`）。檔案採「先寫暫存檔再原子搬移」，避免讀到半套設定；下次啟動時自動覆蓋設定檔的值，因此重啟後不會變回去。**`application.properties` 本身永遠不會被修改。**
 - **外部變更偵測**：每 5 秒檢查覆寫檔的修改時間，若有人直接編輯（或由其他節點寫入）會自動重新載入，形成「設定頁面 ↔ 檔案」雙向同步。
-- **校驗**：所有值都由後端校驗（型別、`1 ~ 525600` 的存活時間、`16 ~ 4096` 的縮圖尺寸、時間單位白名單等）。採「全部成功或全部不動」，只要有一項不合法就整批拒絕，不會只套用一半。
+- **校驗**：所有值都由後端校驗（型別、`1 ~ 525600` 的存活時間、`16 ~ 4096` 的縮圖尺寸、`1024 ~ 1073741824` 的上傳上限、`0 ~ 10` 的 OCR 重試次數、時間單位白名單等）。採「全部成功或全部不動」，只要有一項不合法就整批拒絕，不會只套用一半。
 - **還原**：可單項還原，或「全部還原為啟動值」；還原後該項目會從覆寫檔移除。
+- **與 multipart 的關係**：`jocb.max-upload-size` 熱調大之後，仍受 `spring.servlet.multipart.max-file-size`（預設 `1GB`）限制——後者是 Servlet 容器層級、只能在啟動時決定。若把上傳上限調到超過 1 GB，需同步調大該屬性並重啟。
 
 相關端點：`ConfigEndpoint`（`configs` / `updateConfigs` / `resetConfigs` / `overrideFile` / `persistenceEnabled`），
 核心實作在 `com.github.laplusijns.config`（`ConfigKey`、`RuntimeConfigService`、`ConfigEntry`、`ConfigResult`）。
 
-> 安全性提醒：`ConfigEndpoint` 與專案其他端點一樣是 `@AnonymousAllowed`（本專案沒有登入機制）。**若要公開部署，請務必先為此端點加上驗證**，否則任何人都能修改伺服器設定。
+> 本專案為內網使用，不考慮風控與越權問題，因此 `ConfigEndpoint` 未加上任何驗證或來源限制。
 
 ---
 

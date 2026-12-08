@@ -35,14 +35,32 @@ public enum ConfigKey {
     /** 上傳圖片時是否產生縮圖。 */
     ENABLE_THUMBNAIL("enable-thumbnail", Section.THUMBNAIL, ConfigValueType.BOOLEAN, null, null, null),
     /** 縮圖長邊上限（像素）。 */
-    SIZE_THUMBNAIL("size-thumbnail", Section.THUMBNAIL, ConfigValueType.INTEGER, "16", "4096", null);
+    SIZE_THUMBNAIL("size-thumbnail", Section.THUMBNAIL, ConfigValueType.INTEGER, "16", "4096", null),
+    /** 單一上傳檔案大小上限（bytes）。 */
+    MAX_UPLOAD_SIZE(
+            "max-upload-size",
+            Section.UPLOAD,
+            ConfigValueType.LONG,
+            "1024",
+            "1073741824",
+            "1048576"),
+    /** 文字剪貼板單筆內容長度上限（字元）。 */
+    MAX_TEXT_LENGTH("max-text-length", Section.TEXT, ConfigValueType.INTEGER, "1", "1048576", null),
+    /** AI OCR 逾時秒數；設定頁面可調整，但只套用於之後建立的連線（無法完全熱替換，故歸在「AI OCR」分組）。 */
+    OCR_TIMEOUT_SECONDS("ocr.timeout-seconds", Section.OCR, ConfigValueType.INTEGER, "1", "3600", null),
+    /** AI OCR 失敗重試次數。 */
+    OCR_MAX_RETRIES("ocr.max-retries", Section.OCR, ConfigValueType.INTEGER, "0", "10", null);
 
     /** 設定頁面的分組；每個過期策略各自一組，方便使用者「一項策略一張卡片」地調整。 */
     public enum Section {
         TEXT,
         IMAGE,
         TEMP_FILE,
-        THUMBNAIL
+        THUMBNAIL,
+        /** 上傳大小限制（圖片與暫存檔案共用）。 */
+        UPLOAD,
+        /** AI OCR 呼叫參數（僅供檢視／調整，不支援完整熱替換）。 */
+        OCR
     }
 
     /** 值型別：決定前端輸入元件、後端解析方式與校驗規則。 */

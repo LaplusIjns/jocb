@@ -163,6 +163,20 @@ public class RuntimeConfigService {
         return Integer.parseInt(raw(ConfigKey.SIZE_THUMBNAIL));
     }
 
+    /** 單一上傳檔案大小上限（bytes）。 */
+    public long maxUploadSize() {
+        return longValue(ConfigKey.MAX_UPLOAD_SIZE);
+    }
+
+    /** 文字剪貼板單筆內容長度上限（字元）。 */
+    public int maxTextLength() {
+        return Integer.parseInt(raw(ConfigKey.MAX_TEXT_LENGTH));
+    }
+
+    // OCR 逾時與重試次數刻意不提供 getter：它們只在啟動時建立 OpenAI client 時使用一次，
+    // 由 JocbLLMConfig 直接讀 JocbProperties。設定頁面仍可透過 entries()/apply() 調整並持久化，
+    // 但值要等重啟才會套用到已建立的 client。
+
     /** 各過期策略換算後的 TTL（毫秒），供前端顯示「目前保留多久」。 */
     public long textTtlMillis() {
         return textTimeoutUnit().toMillis(textTimeoutValue());
@@ -462,6 +476,10 @@ public class RuntimeConfigService {
         // Boolean 欄位在極端情況下可能被設成 null，這裡一律當作 false 處理
         map.put(ConfigKey.ENABLE_THUMBNAIL, Boolean.toString(Boolean.TRUE.equals(properties.getEnableThumbnail())));
         map.put(ConfigKey.SIZE_THUMBNAIL, Integer.toString(properties.getSizeThumbnail()));
+        map.put(ConfigKey.MAX_UPLOAD_SIZE, Long.toString(properties.getMaxUploadSize()));
+        map.put(ConfigKey.MAX_TEXT_LENGTH, Integer.toString(properties.getMaxTextLength()));
+        map.put(ConfigKey.OCR_TIMEOUT_SECONDS, Integer.toString(properties.getOcr().getTimeoutSeconds()));
+        map.put(ConfigKey.OCR_MAX_RETRIES, Integer.toString(properties.getOcr().getMaxRetries()));
         return map;
     }
 

@@ -1,5 +1,6 @@
 package com.github.laplusijns;
 
+import com.github.laplusijns.config.RuntimeConfigService;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import com.vaadin.hilla.Endpoint;
@@ -26,14 +27,13 @@ public class TempFileEndpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(TempFileEndpoint.class);
 
-    /** 與 spring.servlet.multipart.max-file-size 對齊，作為第一道友善錯誤提示。 */
-    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
-
     private final TempFileCache tempFileCache;
+    private final RuntimeConfigService config;
 
-    public TempFileEndpoint(final TempFileCache tempFileCache) {
+    public TempFileEndpoint(final TempFileCache tempFileCache, final RuntimeConfigService config) {
         super();
         this.tempFileCache = tempFileCache;
+        this.config = config;
     }
 
     /**
@@ -49,7 +49,8 @@ public class TempFileEndpoint {
         if (file.isEmpty() || file.getSize() <= 0) {
             throw new TempFileException(TempFileError.EMPTY_FILE);
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
+        // 大小上限每次上傳時讀取當下生效值；設定頁面調大後立即生效
+        if (file.getSize() > config.maxUploadSize()) {
             throw new TempFileException(TempFileError.FILE_TOO_LARGE);
         }
 
@@ -87,6 +88,12 @@ public class TempFileEndpoint {
     @NonNull
     public Long tempFileTtlSeconds() {
         return tempFileCache.ttlMillis() / 1000L;
+    }
+
+    /** 目前生效的單一檔案大小上限（bytes），前端用來在選檔前先做友善提示。 */
+    @NonNull
+    public Long maxFileSizeBytes() {
+        return config.maxUploadSize();
     }
 
     @NonNull
