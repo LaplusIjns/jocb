@@ -5,6 +5,10 @@ node_modules/
 src/main/frontend/generated/
 vite.generated.ts
 
+# Vaadin 自動產生的前端打包結果（每次 build-frontend 都會重新生成）
+# 註：tsconfig.json 雖由 vaadin-maven-plugin 產生，但官方建議提交以提供 IDE 型別解析，故不忽略
+src/main/bundles/
+
 HELP.md
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
