@@ -49,7 +49,11 @@ export default function ViewImagesView() {
       .then((result) => setTexts(result))
       .catch((err) => {
         console.error(err);
-        Notification.show(translate(key`notify.text.fail`), { duration: 2000, theme: 'error', position: 'top-center' });
+        Notification.show(translate(key`notify.text.load.fail`), {
+          duration: 2000,
+          theme: 'error',
+          position: 'top-center',
+        });
       });
   };
   const handleTextUpdate = (update: TextCacheEvent) => {
