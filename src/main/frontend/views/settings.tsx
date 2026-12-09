@@ -16,20 +16,54 @@ export const config: ViewConfig = {
 /** 分組顯示順序：每個過期策略一組，最後是縮圖。 */
 const SECTION_ORDER: Section[] = [Section.TEXT, Section.IMAGE, Section.TEMP_FILE, Section.THUMBNAIL];
 
-/** 同一組內的欄位順序：數值 → 單位 → 上限，和設定檔的寫法一致。 */
-const KEY_ORDER = [
-  'text-timeout.value',
-  'text-timeout.unit',
-  'text-timeout.max-size',
-  'image-timeout.value',
-  'image-timeout.unit',
-  'image-timeout.max-size',
-  'temp-file-timeout.value',
-  'temp-file-timeout.unit',
-  'temp-file-timeout.max-size',
-  'enable-thumbnail',
-  'size-thumbnail',
-];
+// Use literal keys in translate() so Hilla includes them in the production settings chunk.
+const FIELD_TEXT: Partial<Record<string, () => { label: string; hint: string }>> = {
+  'text-timeout.value': () => ({
+    label: translate(key`settings.field.text-timeout.value`),
+    hint: translate(key`settings.field.text-timeout.value.hint`),
+  }),
+  'text-timeout.unit': () => ({
+    label: translate(key`settings.field.text-timeout.unit`),
+    hint: translate(key`settings.field.text-timeout.unit.hint`),
+  }),
+  'text-timeout.max-size': () => ({
+    label: translate(key`settings.field.text-timeout.max-size`),
+    hint: translate(key`settings.field.text-timeout.max-size.hint`),
+  }),
+  'image-timeout.value': () => ({
+    label: translate(key`settings.field.image-timeout.value`),
+    hint: translate(key`settings.field.image-timeout.value.hint`),
+  }),
+  'image-timeout.unit': () => ({
+    label: translate(key`settings.field.image-timeout.unit`),
+    hint: translate(key`settings.field.image-timeout.unit.hint`),
+  }),
+  'image-timeout.max-size': () => ({
+    label: translate(key`settings.field.image-timeout.max-size`),
+    hint: translate(key`settings.field.image-timeout.max-size.hint`),
+  }),
+  'temp-file-timeout.value': () => ({
+    label: translate(key`settings.field.temp-file-timeout.value`),
+    hint: translate(key`settings.field.temp-file-timeout.value.hint`),
+  }),
+  'temp-file-timeout.unit': () => ({
+    label: translate(key`settings.field.temp-file-timeout.unit`),
+    hint: translate(key`settings.field.temp-file-timeout.unit.hint`),
+  }),
+  'temp-file-timeout.max-size': () => ({
+    label: translate(key`settings.field.temp-file-timeout.max-size`),
+    hint: translate(key`settings.field.temp-file-timeout.max-size.hint`),
+  }),
+  'enable-thumbnail': () => ({
+    label: translate(key`settings.field.enable-thumbnail`),
+    hint: translate(key`settings.field.enable-thumbnail.hint`),
+  }),
+  'size-thumbnail': () => ({
+    label: translate(key`settings.field.size-thumbnail`),
+    hint: translate(key`settings.field.size-thumbnail.hint`),
+  }),
+};
+const KEY_ORDER = Object.keys(FIELD_TEXT);
 
 /** 各過期策略的「數值 / 單位」欄位名稱，用於顯示換算後的保留時間。 */
 const TTL_FIELDS: Partial<Record<Section, { value: string; unit: string }>> = {
@@ -46,35 +80,35 @@ const UNIT_MILLIS: Record<string, number> = {
   DAYS: 86_400_000,
 };
 
-/** i18n key 是動態組出來的，用這個小工具包一層型別轉換。 */
-function tr(i18nKey: string): string {
-  return translate(i18nKey as never) as string;
-}
+const SECTION_TEXT: Record<Section, () => { title: string; hint: string }> = {
+  [Section.TEXT]: () => ({
+    title: translate(key`settings.section.TEXT`),
+    hint: translate(key`settings.section.TEXT.hint`),
+  }),
+  [Section.IMAGE]: () => ({
+    title: translate(key`settings.section.IMAGE`),
+    hint: translate(key`settings.section.IMAGE.hint`),
+  }),
+  [Section.TEMP_FILE]: () => ({
+    title: translate(key`settings.section.TEMP_FILE`),
+    hint: translate(key`settings.section.TEMP_FILE.hint`),
+  }),
+  [Section.THUMBNAIL]: () => ({
+    title: translate(key`settings.section.THUMBNAIL`),
+    hint: translate(key`settings.section.THUMBNAIL.hint`),
+  }),
+};
 
-/** 翻譯存在時回傳翻譯，否則回傳 undefined（Hilla 找不到 key 時會原樣回傳 key）。 */
-function trOptional(i18nKey: string): string | undefined {
-  const value = tr(i18nKey);
-  return value === i18nKey ? undefined : value;
-}
+const UNIT_LABELS: Partial<Record<string, () => string>> = {
+  MILLISECONDS: () => translate(key`settings.unit.MILLISECONDS`),
+  SECONDS: () => translate(key`settings.unit.SECONDS`),
+  MINUTES: () => translate(key`settings.unit.MINUTES`),
+  HOURS: () => translate(key`settings.unit.HOURS`),
+  DAYS: () => translate(key`settings.unit.DAYS`),
+};
 
 function unitLabel(unit: string): string {
-  return trOptional(`settings.unit.${unit}`) ?? unit;
-}
-
-function sectionTitle(section: Section): string {
-  return trOptional(`settings.section.${section}`) ?? section;
-}
-
-function sectionHint(section: Section): string | undefined {
-  return trOptional(`settings.section.${section}.hint`);
-}
-
-function fieldLabel(entry: ConfigEntry): string {
-  return trOptional(`settings.field.${entry.key}`) ?? entry.propertyName ?? entry.key ?? '';
-}
-
-function fieldHint(entry: ConfigEntry): string | undefined {
-  return trOptional(`settings.field.${entry.key}.hint`);
+  return UNIT_LABELS[unit]?.() ?? unit;
 }
 
 /** 把毫秒轉成人看得懂的時間，例如「20 分鐘」。 */
@@ -118,7 +152,7 @@ export default function SettingsView() {
       })
       .catch((err) => {
         console.error(err);
-        Notification.show(tr('settings.notify.load.fail'), {
+        Notification.show(translate(key`settings.notify.load.fail`), {
           duration: 3000,
           theme: 'error',
           position: 'top-center',
@@ -182,12 +216,12 @@ export default function SettingsView() {
       setDraft({});
       const changed = (result.changed ?? []).filter(Boolean);
       Notification.show(
-        changed.length > 0 ? `${tr('settings.notify.saved')} (${changed.length})` : tr('settings.notify.unchanged'),
+        changed.length > 0 ? `${translate(key`settings.notify.saved`)} (${changed.length})` : translate(key`settings.notify.unchanged`),
         { duration: 2500, theme: 'success', position: 'top-center' },
       );
     } else {
       const errors = (result.errors ?? []).filter(Boolean);
-      Notification.show(errors.length > 0 ? errors.join(' / ') : tr('settings.notify.save.fail'), {
+      Notification.show(errors.length > 0 ? errors.join(' / ') : translate(key`settings.notify.save.fail`), {
         duration: 6000,
         theme: 'error',
         position: 'top-center',
@@ -201,7 +235,7 @@ export default function SettingsView() {
       .then(applyResult)
       .catch((err) => {
         console.error(err);
-        Notification.show(err?.message || tr('settings.notify.save.fail'), {
+        Notification.show(err?.message || translate(key`settings.notify.save.fail`), {
           duration: 4000,
           theme: 'error',
           position: 'top-center',
@@ -216,7 +250,7 @@ export default function SettingsView() {
   };
 
   const resetAll = () => {
-    if (!confirm(tr('settings.confirm.resetAll'))) return;
+    if (!confirm(translate(key`settings.confirm.resetAll`))) return;
     runAction(() => ConfigEndpoint.resetConfigs(entries.map((e) => e.key!)));
   };
 
@@ -266,7 +300,8 @@ export default function SettingsView() {
 
   const renderRow = (entry: ConfigEntry) => {
     const isDraft = draft[entry.key!] !== undefined;
-    const hint = fieldHint(entry);
+    const fieldText = FIELD_TEXT[entry.key ?? '']?.();
+    const hint = fieldText?.hint;
     return (
       <div
         key={entry.key}
@@ -280,10 +315,10 @@ export default function SettingsView() {
         }}>
         <div>
           <div className="font-bold" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {fieldLabel(entry)}
+            {fieldText?.label ?? entry.propertyName ?? entry.key ?? ''}
             {(isModified(entry) || isDraft) && (
               <span
-                title={tr('settings.badge.modified.hint')}
+                title={translate(key`settings.badge.modified.hint`)}
                 style={{
                   fontSize: '0.7em',
                   fontWeight: 500,
@@ -292,7 +327,7 @@ export default function SettingsView() {
                   background: 'var(--lumo-primary-color-10pct)',
                   color: 'var(--lumo-primary-text-color)',
                 }}>
-                {tr('settings.badge.modified')}
+                {translate(key`settings.badge.modified`)}
               </span>
             )}
           </div>
@@ -305,7 +340,7 @@ export default function SettingsView() {
         <div style={{ minWidth: 64, textAlign: 'right' }}>
           {isModified(entry) && (
             <Button theme="tertiary small" disabled={saving} onClick={() => resetOne(entry)}>
-              {tr('settings.btn.resetOne')}
+              {translate(key`settings.btn.resetOne`)}
             </Button>
           )}
         </div>
@@ -324,13 +359,13 @@ export default function SettingsView() {
     <div className="flex flex-col h-full p-m box-border" style={{ gap: 16, overflow: 'auto' }}>
       <Card theme="outlined">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <p style={{ margin: 0 }}>{tr('settings.intro')}</p>
+          <p style={{ margin: 0 }}>{translate(key`settings.intro`)}</p>
           <p style={{ margin: 0, fontSize: '0.85em', color: 'var(--lumo-secondary-text-color)' }}>
-            {tr('settings.overrideFile')}: <code>{overrideFile || '—'}</code>
+            {translate(key`settings.overrideFile`)}: <code>{overrideFile || '—'}</code>
           </p>
           {!persistenceEnabled && (
             <p style={{ margin: 0, fontSize: '0.85em', color: 'var(--lumo-error-text-color)' }}>
-              {tr('settings.persistence.disabled')}
+              {translate(key`settings.persistence.disabled`)}
             </p>
           )}
         </div>
@@ -338,20 +373,20 @@ export default function SettingsView() {
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button theme="primary" disabled={!isDirty || saving} onClick={save}>
-          {saving ? tr('settings.btn.saving') : tr('settings.btn.save')}
+          {saving ? translate(key`settings.btn.saving`) : translate(key`settings.btn.save`)}
         </Button>
         <Button theme="secondary" disabled={!isDirty || saving} onClick={() => setDraft({})}>
-          {tr('settings.btn.discard')}
+          {translate(key`settings.btn.discard`)}
         </Button>
         <Button theme="tertiary" disabled={saving || loading} onClick={load}>
-          {tr('btn.refresh')}
+          {translate(key`btn.refresh`)}
         </Button>
         <Button theme="error tertiary" disabled={saving} onClick={resetAll}>
-          {tr('settings.btn.resetAll')}
+          {translate(key`settings.btn.resetAll`)}
         </Button>
         {isDirty && (
           <span style={{ fontSize: '0.85em', color: 'var(--lumo-secondary-text-color)' }}>
-            {tr('settings.dirty.hint')} ({dirtyKeys.length})
+            {translate(key`settings.dirty.hint`)} ({dirtyKeys.length})
           </span>
         )}
       </div>
@@ -359,25 +394,25 @@ export default function SettingsView() {
       {sections.map(({ section, items }) => (
         <Card key={section} theme="outlined">
           <div slot="title" className="font-bold">
-            {sectionTitle(section)}
+            {SECTION_TEXT[section]().title}
           </div>
           <div slot="subtitle" style={{ fontSize: '0.85em' }}>
-            {sectionHint(section)}
+            {SECTION_TEXT[section]().hint}
           </div>
           <div>
             {items.map(renderRow)}
             {TTL_FIELDS[section] && (
               <div style={{ marginTop: 10, fontSize: '0.85em', color: 'var(--lumo-secondary-text-color)' }}>
-                {tr('settings.effective.ttl')}: <b>{effectiveTtl(section)}</b>
+                {translate(key`settings.effective.ttl`)}: <b>{effectiveTtl(section)}</b>
               </div>
             )}
           </div>
         </Card>
       ))}
 
-      {!loading && entries.length === 0 && <div>{tr('settings.notify.load.fail')}</div>}
+      {!loading && entries.length === 0 && <div>{translate(key`settings.notify.load.fail`)}</div>}
 
-      <div style={{ fontSize: '0.8em', color: 'var(--lumo-tertiary-text-color)' }}>{tr('settings.footnote')}</div>
+      <div style={{ fontSize: '0.8em', color: 'var(--lumo-tertiary-text-color)' }}>{translate(key`settings.footnote`)}</div>
     </div>
   );
 }
