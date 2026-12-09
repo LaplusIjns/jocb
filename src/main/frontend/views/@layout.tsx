@@ -9,6 +9,22 @@ import { i18n, key, translate } from '@vaadin/hilla-react-i18n';
 // Document title signal
 const documentTitleSignal = signal('');
 const LOCALE_STORAGE_KEY = 'language';
+
+/**
+ * 把任意語系代號收斂到本專案實際提供的兩種（en / zh_TW）。
+ *
+ * 專案只有 translations_en 與 translations_zh_TW 兩份翻譯，一旦傳入 zh、zh-CN
+ * 這類沒有對應檔案的代號，Hilla 查不到任何字串，整頁會顯示成「!zh: <key>」。
+ */
+function normalizeLocale(raw: string | null | undefined): string {
+  const value = (raw ?? '').toLowerCase();
+  if (value.startsWith('zh')) return 'zh_TW';
+  return 'en';
+}
+
+// 在第一次畫面渲染前就把語系定好，避免先閃一下「!zh: <key>」再被修正。
+i18n.setLanguage(normalizeLocale(localStorage.getItem(LOCALE_STORAGE_KEY) || navigator.language));
+
 const savedTheme = localStorage.getItem('darkMode');
 const darkModeSignal = signal(savedTheme === 'true');
 effect(() => {
@@ -25,7 +41,6 @@ export default function MainLayout() {
 
   const [localeItems, setLocaleItems] = useState<{ label: string; value: string }[]>([]);
   const [selectedLocale, setSelectedLocale] = useState<string>();
-  const [initialized, setInitialized] = useState(false);
 
   // 初始化主題，優先使用 localStorage
   useEffect(() => {
@@ -39,12 +54,17 @@ export default function MainLayout() {
         label: locale.name, // 顯示名稱
         value: locale.code, // 代號
       }));
-      items.unshift({ label: '', value: '' });
       setLocaleItems(items);
-      // 預設選第一個（可選）
-      const defaultLocale = items.find((i) => i.value === savedLocale)?.value ?? items[0].value;
+      // 預設語系：優先用使用者上次選的，其次跟隨瀏覽器語系，最後才退回後端提供的第一個。
+      // 先經過 normalizeLocale，讓舊版殘留的 zh / 空字串也能自我修正。
+      const preferred = normalizeLocale(savedLocale || navigator.language);
+      const defaultLocale = items.find((i) => i.value === preferred)?.value ?? items[0]?.value ?? 'en';
       setSelectedLocale(defaultLocale);
       document.documentElement.lang = defaultLocale;
+      // 一定要主動設定：不設定的話 Hilla 會回落到瀏覽器語系（例如 zh），
+      // 而專案沒有對應的翻譯檔，整頁就會變成「!zh: <key>」
+      i18n.setLanguage(defaultLocale);
+      localStorage.setItem(LOCALE_STORAGE_KEY, defaultLocale);
     });
   }, []);
 
@@ -59,15 +79,16 @@ export default function MainLayout() {
     darkModeSignal.value = !darkModeSignal.value;
   };
   const onLocaleChange = (e: CustomEvent) => {
-    if (!initialized) {
-      setInitialized(true);
-      return; // 跳過第一次觸發
-    }
+    const raw = e.detail.value as string | undefined;
+    // Select 第一次渲染會先拋一次空值事件，那不是使用者的選擇，忽略它，
+    // 否則會把初始化算好的語系覆蓋掉
+    if (!raw) return;
 
-    const value = e.detail.value as string;
+    const value = normalizeLocale(raw);
 
     setSelectedLocale(value);
     i18n.setLanguage(value);
+    document.documentElement.lang = value;
     localStorage.setItem(LOCALE_STORAGE_KEY, value);
   };
 
